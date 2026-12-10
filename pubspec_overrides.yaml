@@ -25,3 +25,5 @@ dependency_overrides:
     path: ../vrlizate_earth
   vrlizate_assistant:
     path: ../vrlizate_assistant
+  vrlizate_mudras:
+    path: ../vrlizate_mudras

@@ -4,6 +4,12 @@ version: 1.0.0
 homepage: https://github.com/Open-Neom/vrlizate_games
 repository: https://github.com/Open-Neom/vrlizate_games
 issue_tracker: https://github.com/Open-Neom/vrlizate_games/issues
+topics:
+  - vr
+  - virtual-reality
+  - games
+  - retro
+  - flutter
 environment:
   sdk: ^3.10.8
   flutter: '>=3.47.0'

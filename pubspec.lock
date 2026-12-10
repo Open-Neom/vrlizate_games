@@ -827,6 +827,13 @@ packages:
       relative: true
     source: path
     version: "1.0.0"
+  vrlizate_mudras:
+    dependency: "direct overridden"
+    description:
+      path: "../vrlizate_mudras"
+      relative: true
+    source: path
+    version: "1.0.0"
   vrlizate_physics:
     dependency: "direct overridden"
     description:
@@ -861,7 +868,7 @@ packages:
       path: "../vrlizate_widgets"
       relative: true
     source: path
-    version: "1.0.0"
+    version: "1.1.0"
   vrlizate_world:
     dependency: "direct overridden"
     description:
