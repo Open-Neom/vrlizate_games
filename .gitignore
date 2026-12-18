@@ -4,3 +4,5 @@ coverage/
 .flutter-plugins
 .flutter-plugins-dependencies
 .DS_Store
+
+pubspec_overrides.yaml

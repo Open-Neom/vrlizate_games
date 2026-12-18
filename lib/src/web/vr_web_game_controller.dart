@@ -13,10 +13,11 @@ import 'vr_web_game_canvas.dart';
 import 'vr_web_game_capabilities.dart';
 import 'vr_web_game_document_policy.dart';
 import 'vr_web_game_server.dart';
+import 'package:vrlizate_commons/vrlizate_commons.dart' show VrSintReactiveMixin;
 
 /// One isolated browser program at a time; the host renders its frames in VR.
 /// This boundary exposes input and pixels, not native service/permission RPC.
-class VrWebGameController extends ChangeNotifier {
+class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
   VrWebGameController({
     required this.manifest,
     required this.loader,
