@@ -250,6 +250,18 @@ class VrHttpsDomainWebStage extends StatefulWidget {
     return true;
   }
 
+  /// Resolves a public link clicked inside the stereo VR browser: preserves
+  /// safe `https://` URIs and safely upgrades public `http://` links to
+  /// `https://` so clicks never leave VR or fail silently.
+  static Uri? resolveNavigablePublicUri(Uri uri) {
+    if (isSafePublicDomainUri(uri)) return uri;
+    if (uri.scheme == 'http') {
+      final upgraded = uri.replace(scheme: 'https');
+      if (isSafePublicDomainUri(upgraded)) return upgraded;
+    }
+    return null;
+  }
+
   @override
   State<VrHttpsDomainWebStage> createState() => _VrHttpsDomainWebStageState();
 }
@@ -298,13 +310,33 @@ class _VrHttpsDomainWebStageState extends State<VrHttpsDomainWebStage> {
           widget.onUriLoaded?.call(parsed);
         }
       },
-      shouldOverrideUrlLoading: (_, action) async {
+      shouldOverrideUrlLoading: (controller, action) async {
         final target = action.request.url?.uriValue;
-        if (target != null &&
-            VrHttpsDomainWebStage.isSafePublicDomainUri(target)) {
+        if (target == null) return NavigationActionPolicy.CANCEL;
+        if (VrHttpsDomainWebStage.isSafePublicDomainUri(target)) {
           return NavigationActionPolicy.ALLOW;
         }
+        final upgraded = VrHttpsDomainWebStage.resolveNavigablePublicUri(
+          target,
+        );
+        if (upgraded != null) {
+          unawaited(
+            controller.loadUrl(urlRequest: URLRequest(url: WebUri.uri(upgraded))),
+          );
+        }
         return NavigationActionPolicy.CANCEL;
+      },
+      onCreateWindow: (controller, createWindowAction) async {
+        final target = createWindowAction.request.url?.uriValue;
+        final safe = target == null
+            ? null
+            : VrHttpsDomainWebStage.resolveNavigablePublicUri(target);
+        if (safe != null) {
+          unawaited(
+            controller.loadUrl(urlRequest: URLRequest(url: WebUri.uri(safe))),
+          );
+        }
+        return false;
       },
     );
   }
