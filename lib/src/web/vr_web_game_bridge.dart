@@ -52,8 +52,10 @@ String vrWebGameBridgeScript(Map<String, String> controls, String profile) =>
     if (down && !old) { const node=target(); held.set(code,{next:now+350,node}); key(code,true,false,false,node); }
     else if (!down && old) { held.delete(code); key(code,false,false,false,old.node); }
   }
+  // Chromium needs the source view for CSS-pixel offsets on HiDPI screens.
+  // Without it Flutter Web can receive a different square than the cursor.
   function pointerEvent(node,type,down) {
-    node?.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,clientX:mouseX,clientY:mouseY,button:0,buttons:down?1:0,pointerId:1,pointerType:'mouse',isPrimary:true}));
+    node?.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,view:window,clientX:mouseX,clientY:mouseY,button:0,buttons:down?1:0,pointerId:1,pointerType:'mouse',isPrimary:true}));
   }
   function mouse(down) {
     if(down && !mouseDownTarget) {
@@ -61,12 +63,12 @@ String vrWebGameBridgeScript(Map<String, String> controls, String profile) =>
       if(!node || node instanceof HTMLInputElement && node.type==='file')return;
       mouseDownTarget=node;
       pointerEvent(node,'pointerdown',true);
-      node.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,clientX:mouseX,clientY:mouseY,button:0,buttons:1}));
+      node.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window,clientX:mouseX,clientY:mouseY,button:0,buttons:1}));
     } else if(!down && mouseDownTarget) {
       const node=mouseDownTarget;mouseDownTarget=null;
       pointerEvent(node,'pointerup',false);
-      node.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,clientX:mouseX,clientY:mouseY,button:0,buttons:0}));
-      if(node===document.elementFromPoint(mouseX,mouseY))node.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:mouseX,clientY:mouseY,button:0,buttons:0}));
+      node.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,view:window,clientX:mouseX,clientY:mouseY,button:0,buttons:0}));
+      if(node===document.elementFromPoint(mouseX,mouseY))node.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window,clientX:mouseX,clientY:mouseY,button:0,buttons:0}));
     }
   }
   function publish(buttons,axes,down,explicitPointer) {
@@ -82,7 +84,7 @@ String vrWebGameBridgeScript(Map<String, String> controls, String profile) =>
     held.clear();
     if(mouseDownTarget) {
       pointerEvent(mouseDownTarget,'pointercancel',false);
-      mouseDownTarget.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,clientX:mouseX,clientY:mouseY,buttons:0}));
+      mouseDownTarget.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,view:window,clientX:mouseX,clientY:mouseY,buttons:0}));
       mouseDownTarget=null;
     }
     gamepad.axes.fill(0);
@@ -140,7 +142,7 @@ String vrWebGameBridgeScript(Map<String, String> controls, String profile) =>
       drawCursor();
       const node=mouseDownTarget || document.elementFromPoint(mouseX,mouseY);
       pointerEvent(node,'pointermove',!!mouseDownTarget);
-      node?.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:mouseX,clientY:mouseY,buttons:mouseDownTarget?1:0}));
+      node?.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,view:window,clientX:mouseX,clientY:mouseY,buttons:mouseDownTarget?1:0}));
     }
     // A cooperative port may own game actions while leaving its original
     // Flutter menus to DOM pointer input. Explicit handledButtons opt those
@@ -151,7 +153,7 @@ String vrWebGameBridgeScript(Map<String, String> controls, String profile) =>
     if(!bridgePointer) {
       mouse(primary);
       if(pointerProfile && buttons.x && !lastInput.x) {
-        document.elementFromPoint(mouseX,mouseY)?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:mouseX,clientY:mouseY,button:2,buttons:0}));
+        document.elementFromPoint(mouseX,mouseY)?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,clientX:mouseX,clientY:mouseY,button:2,buttons:0}));
       }
     }
     const wanted=new Set();

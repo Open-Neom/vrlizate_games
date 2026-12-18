@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:vrlizate_apps/vrlizate_apps.dart';
 
 import 'vr_web_game_bridge.dart';
+import 'vr_web_game_canvas.dart';
 import 'vr_web_game_capabilities.dart';
 import 'vr_web_game_document_policy.dart';
 import 'vr_web_game_server.dart';
@@ -120,6 +121,12 @@ class VrWebGameController extends ChangeNotifier {
           transparentBackground: false,
         ),
         initialUserScripts: UnmodifiableListView([
+          if (defaultTargetPlatform == TargetPlatform.android)
+            UserScript(
+              source: vrGameViewportScript,
+              injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+              forMainFrameOnly: true,
+            ),
           UserScript(
             source: vrWebGameBridgeScript(
               manifest.controls,
@@ -358,6 +365,28 @@ class VrWebGameController extends ChangeNotifier {
     _notify();
   }
 
+  Future<Uint8List?> _readCanvas(InAppWebViewController web) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final data = await web.evaluateJavascript(
+        source: vrGameCanvasScript(
+          manifest.viewportWidth,
+          manifest.viewportHeight,
+        ),
+      );
+      // Bound the encoded payload before allocating the decoded frame.
+      const maxEncoded = ((8 * 1024 * 1024 + 2) ~/ 3) * 4;
+      if (data is String &&
+          data.startsWith('/9j/') &&
+          data.length <= maxEncoded) {
+        return base64Decode(data);
+      }
+    } catch (_) {
+      // Non-canvas and protected documents retain the WebView snapshot path.
+    }
+    return null;
+  }
+
   Future<void> _capture(int generation, int navigation) async {
     final web = _web;
     if (_disposed ||
@@ -372,13 +401,22 @@ class VrWebGameController extends ChangeNotifier {
     }
     _capturing = true;
     try {
-      final bytes = await web.takeScreenshot(
-        screenshotConfiguration: ScreenshotConfiguration(
-          compressFormat: CompressFormat.JPEG,
-          quality: 85,
-          snapshotWidth: manifest.viewportWidth.toDouble(),
-        ),
-      );
+      final canvas = await _readCanvas(web);
+      if (_disposed ||
+          _paused ||
+          generation != _generation ||
+          navigation != _documentGeneration) {
+        return;
+      }
+      final bytes =
+          canvas ??
+          await web.takeScreenshot(
+            screenshotConfiguration: ScreenshotConfiguration(
+              compressFormat: CompressFormat.JPEG,
+              quality: 85,
+              snapshotWidth: manifest.viewportWidth.toDouble(),
+            ),
+          );
       if (bytes == null ||
           bytes.isEmpty ||
           bytes.length > 8 * 1024 * 1024 ||

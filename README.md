@@ -1,50 +1,112 @@
 # vrlizate_games
 
-Módulo del **VRlizate SDK** dedicado a paquetes `.vrlz` de videojuegos (`vrlizate.nes.v1`, `vrlizate.retro2d.v1` y el perfil beta `vrlizate.webgame.v1`), su autoría externa, gabinetes arcade 3D, persistencia y carga desde HTTPS, directorio local y assets.
+![Arquitectura de vrlizate_games](doc/overview.png)
 
-> Versión actual: **1.0.0**. Consulta [CHANGELOG.md](CHANGELOG.md).
+Contratos, cargador multi-origen, persistencia transaccional de partidas, gabinetes arcade 3D y runtime aislado de videojuegos `.vrlz` (`vrlizate.nes.v1`, `vrlizate.retro2d.v1` y `vrlizate.webgame.v1`) para el **VRlizate SDK** (`v1.0.0`).
 
-## Principios de Arquitectura `.vrlz` para Juegos
+> Versión actual: **1.0.0**. Consulta [CHANGELOG.md](CHANGELOG.md). Permite cargar un mismo archivo `.vrlz` de videojuego con las mismas reglas desde **assets internos**, **carpeta local** o **catálogo HTTPS**.
 
-1. **Separación de Apps y Juegos (`vrlizate_apps` vs `vrlizate_games`):**
-   - Mientras `vrlizate_apps` gestiona el contenedor base `.vrlz`/`.vrlw`, escenas GLB y descriptores de experiencias, `vrlizate_games` aisla los contratos específicos de videojuegos (`VrlzGamePackage`, `VrlzGameKind.nes`, `VrlzGameKind.retro2d`, `VrArcadeCabinetSpec`, `VrGameSaveStore` y `VrHomeHoldExitPolicy`).
-2. **Juegos independientes y runtimes explícitos:**
-   - NES y Retro conservan sus contenedores de datos `game.nes` y `level.json`.
-   - Webgame contiene un índice pequeño; el juego independiente se compila a JavaScript/WASM y sus archivos se descargan y verifican por SHA-256. Se ejecutan dentro del navegador aislado, sin cargar Dart AOT ni bibliotecas nativas descargadas en la plataforma.
-3. **Lectura Multi-Origen Idéntica (`VrlzGameSourceLoader`):**
-   - Un mismo build `.vrlz` se valida y carga con exactamente las mismas reglas desde:
-     - **Assets internos** (`AssetBundle`, p. ej. `assets/vrlz/*.vrlz` o `assets/vrlz/catalog.json`).
-     - **Carpeta nativa local** (`VrlzDirectoryStore`, p. ej. `VRlizate/experiencias/`).
-     - **Cloud HTTPS** (`VrlzWebCatalogLoader` / `VrlzPackageLoader` con verificación SHA-256).
+---
 
-## Persistencia transaccional de partidas (`A05`)
+## ¿Qué resuelve y cuándo usarlo?
 
-- `VrGameSaveEntry` realiza copias defensivas de `stateBytes` tanto al construir como en cada lectura (`entry.stateBytes`), de modo que mutar el `Uint8List` devuelto por `VrGameSaveStore.loadEntry(...)` jamás altera el estado guardado en memoria.
-- `VrGameSaveStore.restoreFromJson` y `restoreFromJsonString` aplican **restauración atómica en un mapa temporal**: si el JSON está truncado, `schemaVersion` es incompatible, se exceden las cotas (`1 MiB` por ranura / `2,048` entradas) o una entrada contiene base64/campos corruptos, lanzan `FormatException` **conservando intactas todas las partidas anteriores**.
+- **Separación limpia entre apps y juegos:** `vrlizate_apps` maneja el contenedor general `.vrlz`/`.vrlw`; `vrlizate_games` añade contratos propios de juegos (`VrlzGamePackage`, `VrArcadeCabinetSpec`, `VrGameSaveStore`, `VrHomeHoldExitPolicy` y el runtime web aislado).
+- **Carga idéntica desde 3 orígenes (`VrlzGameSourceLoader`):** valida y ejecuta el mismo paquete desde `AssetBundle`, carpeta local (`VrlzDirectoryStore`) o nube HTTPS (`VrlzWebCatalogLoader`) con verificación SHA-256.
+- **Guardado transaccional a prueba de corrupción (`VrGameSaveStore`):** copias defensivas de `stateBytes` y restauración atómica en mapa temporal (un JSON truncado o corrupto lanza `FormatException` sin borrar jamás las partidas previas).
+- **Juegos web HTML5/JS/WASM aislados (`vrlizate_games_web_runtime.dart`):** servidor loopback por juego con token efímero, CSP estricta, bloqueo de Service/Shared Workers, aislamiento de `IndexedDB` por editor y puente directo de gamepad/mando VR.
 
-## Juegos web — v1 beta de catálogo curado y garantías de aislamiento (`A07`)
+---
 
-Importar `vrlizate_games_web_runtime.dart` aporta `VrWebGameController`, un origen
-de loopback por juego y el puente de controles/lifecycle. `vrlizate_apps` mantiene
-el lector, los límites de recursos, la caché persistente por contenido y el
-[empaquetador](../vrlizate_apps/doc/vrlz_webgame_v1_beta.md). Home solo presenta
-las salas; la plataforma decide qué paquetes disponibles puede abrir.
+## Instalación
 
-- **Alcance validado en `1.0.0` (beta de catálogo curado):** `vrlizate.webgame.v1` está diseñado y validado únicamente para **catálogos curados del host** donde el anfitrión suministra el `catalogOrigin` confiado y la política `allowedNetworkOrigins`. No certifica un ecosistema abierto de UGC arbitrario no revisado ni instala un `ServiceWorkerController`/`ServiceWorkerClient` nativo del sistema operativo Android.
-- **Aislamiento de origen por editor (`VrWebGameOriginStore.portForManifest`):** el puerto loopback persistente (`IndexedDB` / `localStorage`) se deriva criptográficamente de `(publisherOrigin, manifest.id)` (`catalogOrigin ?? manifest.contentBaseUrl`). Dos orígenes distintos que declaren el mismo `id` reciben puertos distintos, mientras que nuevas revisiones del mismo origen conservan la partida del jugador. El host debe pasar explícitamente `catalogOrigin` (p. ej. el origen HTTPS del catálogo verificado o un origen centinela de importación local) para no delegar la procedencia a `manifest.contentBaseUrl`.
-- **Capas efectivas de bloqueo de Workers y política de red (`VrWebGameServer` / `VrWebGameController` / `vrWebGameBridgeScript`):**
-  - **Servidor loopback + CSP:** exige token efímero de capacidad por sesión y cabecera `Host` exacta, rechaza con `403 Forbidden` cualquier solicitud con cabeceras `Service-Worker` o `Sec-Fetch-Dest: serviceworker` / `sharedworker`, y emite `worker-src blob:` (cuando `allowBlobWorkers: true`, permitiendo workers dedicados en memoria pero **nunca** `'self'`) o `worker-src 'none'` (cuando `allowBlobWorkers: false`).
-  - **WebView y DOM (`AT_DOCUMENT_START`):** intercepta navegaciones y subrecursos (`shouldOverrideUrlLoading` / `shouldInterceptRequest`) y neutraliza en DOM `ServiceWorkerContainer.prototype.register`, `navigator.serviceWorker` y `window.SharedWorker` antes de ejecutar scripts del juego.
-  - **Red externa (`allowedNetworkOrigins`):** permite al host intersecar los orígenes HTTPS declarados por el manifiesto o pasar `const <Uri>{}` (política cerrada por defecto recomendada en el host) para denegar toda red externa no autorizada explícitamente.
+```yaml
+dependencies:
+  vrlizate_games: ^1.0.0
+```
 
-El host de VRlizate conserva una sesión suspendida durante diez minutos, hasta
-abrir otro juego. Después depende del guardado que implemente el juego original.
-No existe un save-state universal para todos los juegos web ni guardado por
-cuenta todavía. Los orígenes estables conservan IndexedDB/Hive/localStorage.
+---
 
-La proyección actual usa capturas JPEG de WebView y decodificación de imágenes
-a 15 Hz como prototipo. Esto **no equivale a los FPS del juego ni del visor** y
-requiere medir latencia, imagen WebGL, audio, temperatura y memoria en teléfono.
-Una textura nativa compartida o ports compilados en el anfitrión serán necesarios
-para comparar alternativas con menor coste. Un build web o una prueba en Chrome
-no certifican que esta proyección ya funcione correctamente en Android.
+## Ejemplos de implementación
+
+Consulta los 3 escenarios verificables en [example/vrlizate_games_example.dart](example/vrlizate_games_example.dart).
+
+### 1. Guardar récords y *save-states* con protección transaccional (`VrGameSaveStore`)
+
+```dart
+import 'dart:typed_data';
+import 'package:vrlizate_games/vrlizate_games.dart';
+
+final store = VrGameSaveStore();
+store.recordHighScore(
+  'org.vrlizate.hexgl',
+  14800,
+  updatedAtIso: '2026-12-17T12:00:00Z',
+);
+
+store.saveEntry(
+  VrGameSaveEntry(
+    gameId: 'org.vrlizate.hexgl',
+    slotIndex: 1,
+    highScore: 14800,
+    stateBytes: Uint8List.fromList([0x56, 0x52, 0x01, 0x2A]),
+    updatedAtIso: '2026-12-17T12:05:00Z',
+  ),
+);
+final restored = store.loadEntry('org.vrlizate.hexgl', slotIndex: 1);
+```
+
+### 2. Definir un gabinete arcade 3D para exhibir juegos en una sala VR
+
+```dart
+const cabinet = VrArcadeCabinetSpec(
+  gameId: 'org.vrlizate.pulse_survivors',
+  style: VrArcadeCabinetStyle.classicUpright,
+  widthMeters: 0.72,
+  heightMeters: 1.75,
+  depthMeters: 0.68,
+  screenTiltDegrees: 18.0,
+);
+assert(cabinet.isValid);
+```
+
+### 3. Evitar salidas accidentales con `VrHomeHoldExitPolicy`
+
+```dart
+// Requiere sostener el botón Home/B por 2.5 s para salir de una partida intensa
+final exitPolicy = VrHomeHoldExitPolicy(requiredHoldMs: 2500);
+```
+
+---
+
+## API principal
+
+| Clase | Función principal |
+| --- | --- |
+| `VrlzGamePackage` & `VrlzGameKind` | Modelo unificado para paquetes `nes`, `retro2d` y `webgame`. |
+| `VrlzGameSourceLoader` | Carga idéntica y validada por SHA-256 desde assets, disco local o catálogo HTTPS. |
+| `VrGameSaveStore` & `VrGameSaveEntry` | Almacén de high scores y estados binarios (≤ 1 MiB/ranura, 2 048 entradas) con restauración atómica. |
+| `VrArcadeCabinetSpec` & `VrArcadeCabinetStyle` | Especificación métrica y marquesina para gabinetes arcade dentro de salas 3D. |
+| `VrHomeHoldExitPolicy` | Temporizador de pulsación sostenida para regresar a Home sin interrumpir partidas. |
+| `VrWebGameController` (`vrlizate_games_web_runtime.dart`) | Controlador de sandbox loopback, puente de controles y ciclo de vida para `vrlizate.webgame.v1`. |
+
+---
+
+## Garantías de aislamiento en juegos web (`vrlizate.webgame.v1` beta)
+
+- **Catálogos curados del host:** validado para catálogos confiados donde el host inyecta `catalogOrigin` y `allowedNetworkOrigins` (recomendado `const <Uri>{}` cerrado por defecto).
+- **Aislamiento de origen por editor (`VrWebGameOriginStore.portForManifest`):** deriva criptográficamente el puerto loopback desde `(publisherOrigin, manifest.id)` para separar `IndexedDB` / `localStorage` entre editores mientras conserva el progreso en actualizaciones del mismo autor.
+- **Defensa en profundidad contra Workers:** servidor loopback con token efímero + cabecera `Host` estricta (`403` ante `Service-Worker`/`SharedWorker`), CSP `worker-src 'none'` (o `blob:` opt-in, nunca `'self'`) y neutralización DOM en `AT_DOCUMENT_START`.
+- **Nota de proyección actual:** la captura actual vía WebView JPEG a ~15 Hz es un prototipo de integración; no equivale a los FPS nativos del juego ni del visor y requiere medición térmica/latencia en teléfono físico.
+
+---
+
+## Verificación
+
+```sh
+flutter analyze
+flutter test
+```
+
+## Licencia
+
+Apache License 2.0 — consulta [LICENSE](LICENSE).
