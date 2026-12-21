@@ -26,6 +26,43 @@ dependencies:
 
 ---
 
+## Historias por objetivos
+
+Usa `VrStory` para describir un episodio y `VrStoryProgress` para avanzar en el orden de los objetivos. El texto se puede traducir sin cambiar los identificadores. La partida se guarda con `VrGameSaveStore`, que también admite los demás juegos del SDK.
+
+```dart
+import 'package:vrlizate_games/vrlizate_games.dart';
+
+VrStoryProgress openEpisode(
+  VrGameSaveStore store,
+  String profileKey,
+  void Function(String snapshot) enqueueSave,
+) {
+  final story = VrStory(
+    id: 'signal',
+    title: 'La señal',
+    objectives: {
+      'align': 'Orienta la antena hacia la isla.',
+      'reply': 'Contesta con las tres luces.',
+    },
+    ending: 'El barco ha recibido la señal.',
+  );
+  return VrStoryProgress(
+    story: story,
+    store: store,
+    scope: profileKey,
+    onSaved: () => enqueueSave(store.toJsonString()),
+  );
+}
+```
+
+1. Restaura el almacén con `restoreFromJsonString` antes de abrir el episodio. Mantén una sesión por perfil e historia y muestra `progress.message` para conocer la siguiente acción o el final.
+2. Convierte los botones, gestos o toques en acciones de juego. Cuando la simulación confirme el objetivo, llama una sola vez a `progress.advance('align')`. Un evento repetido o adelantado devuelve `false`. La actualización ocurre fuera del pintado estereoscópico.
+3. Tras `progress.advance('reply')`, comprueba `progress.completed`. Si el modo incluye una contrarreloj, llama a `progress.recordTime(milliseconds)` solo al finalizar una partida válida. Gana el menor tiempo positivo.
+4. Escribe los snapshots en orden y espera la última escritura al cerrar. El SDK gestiona el estado de la historia en memoria. El host elige el almacenamiento, la identidad y el momento de entrega de las recompensas.
+
+Los identificadores y la clave de perfil admiten hasta 64 caracteres alfanuméricos ASCII, guiones, puntos y guiones bajos. Usa una clave de perfil opaca y estable. Se pueden añadir objetivos al final de una secuencia existente. Si cambias su significado u orden, utiliza otro ID de historia. Una partida sin objetivos reconocibles comienza desde el principio. Los archivos de mundo y sus versiones no cambian.
+
 ## Ejemplos de implementación
 
 Consulta los 3 escenarios verificables en [example/vrlizate_games_example.dart](example/vrlizate_games_example.dart).

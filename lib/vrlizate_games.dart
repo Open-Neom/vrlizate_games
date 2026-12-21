@@ -31,6 +31,7 @@ export 'domain/models/vr_game_save_entry.dart';
 export 'domain/models/vrlz_game_package.dart';
 export 'domain/services/vr_game_save_store.dart';
 export 'domain/services/vr_home_hold_exit_policy.dart';
+export 'domain/services/vr_story_progress.dart';
 export 'domain/services/vrlz_game_authoring.dart';
 export 'domain/services/vrlz_game_source_loader.dart';
 export 'utils/constants/vr_games_constants.dart';
