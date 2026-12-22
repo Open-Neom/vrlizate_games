@@ -6,7 +6,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:vrlizate_apps/vrlizate_apps.dart'
     show isPrivateLanOrLoopbackHost;
 
-/// Bridge controller for injecting 60 Hz 3-Node Faro poses and Joystick input
+/// Bridge controller for injecting 60 Hz 3-Node Dock poses and Joystick input
 /// into an active Dual-Eye Stereo (`3D-VR`) LAN Web Stage.
 class VrLanStereoWebStageController {
   InAppWebViewController? _web;
@@ -27,7 +27,7 @@ class VrLanStereoWebStageController {
     _web = null;
   }
 
-  Future<void> pushFaroPose(Map<String, Object?> pose) async {
+  Future<void> pushDockPose(Map<String, Object?> pose) async {
     final web = _web;
     if (!_ready || web == null) return;
     final payload = jsonEncode(pose);
