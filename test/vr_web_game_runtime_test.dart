@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vrlizate_games/vrlizate_games.dart';
+import 'package:vrlizate_games/vrlizate_games_web_runtime.dart'
+    show VrWebGameController;
 import 'package:vrlizate_games/src/web/vr_web_game_bridge.dart';
 import 'package:vrlizate_games/src/web/vr_web_game_origin_store.dart';
 import 'package:vrlizate_games/src/web/vr_web_game_server.dart';
@@ -312,6 +314,22 @@ void main() {
     ]) {
       expect(policy.allows(candidate), isFalse, reason: '$candidate');
     }
+  });
+
+  test('passive-ready fallback validates DOM probe reports for standard WebGL games like HexGL', () {
+    expect(
+      VrWebGameController.passiveReadyProbeScript,
+      contains("document.readyState !== 'complete'"),
+    );
+    expect(VrWebGameController.passiveReadyProbeScript, contains('canvas'));
+    expect(VrWebGameController.isPassiveReadyReport(true), isTrue);
+    expect(VrWebGameController.isPassiveReadyReport('true'), isTrue);
+    expect(VrWebGameController.isPassiveReadyReport('1'), isTrue);
+    expect(VrWebGameController.isPassiveReadyReport(1), isTrue);
+    expect(VrWebGameController.isPassiveReadyReport(false), isFalse);
+    expect(VrWebGameController.isPassiveReadyReport('false'), isFalse);
+    expect(VrWebGameController.isPassiveReadyReport(0), isFalse);
+    expect(VrWebGameController.isPassiveReadyReport(null), isFalse);
   });
 }
 

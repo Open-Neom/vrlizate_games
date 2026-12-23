@@ -25,6 +25,7 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     this.captureFramesPerSecond = 24,
     this.allowedNetworkOrigins,
     this.allowBlobWorkers = true,
+    this.passiveReadyDelay = const Duration(milliseconds: 1800),
   }) {
     if (port < 20000 ||
         port > 60000 ||
@@ -44,12 +45,19 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
 
   /// Whether in-memory `blob:` dedicated Web Workers are permitted in CSP.
   final bool allowBlobWorkers;
+
+  /// Grace period after `onLoadStop` before verifying whether a standard
+  /// HTML5/WebGL package (without an explicit `vrlizate.ready.v1` shim, such as
+  /// HexGL or Pulse Survivors) has already rendered its live DOM/canvas.
+  final Duration passiveReadyDelay;
   HeadlessInAppWebView? _browser;
   InAppWebViewController? _web;
   VrWebGameServer? _server;
   ui.Image? _image;
   Timer? _captureTimer;
   Timer? _readyTimeout;
+  Timer? _passiveReadyTimer;
+  int _passiveReadyAttempts = 0;
   bool _disposed = false, _started = false, _paused = false, _capturing = false;
   int _generation = 0, _frames = 0;
   bool _preflightRunning = false, _preflightPassed = false;
@@ -300,6 +308,9 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
                 "window.__vrlizateHost?.notifyReady();window.postMessage({type:'vrlizate.probe.v1'},location.origin);",
           );
           _finishLoading(generation, navigation);
+          if (!_started && !_handshakeReady && _error == null) {
+            _schedulePassiveReadyFallback(generation, navigation);
+          }
         },
         onReceivedError: (_, request, error) {
           if (_disposed || request.isForMainFrame != true) return;
@@ -324,11 +335,99 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     _documentUri = document.removeFragment();
     _started = _entryLoaded = _handshakeReady = false;
     _waitingForReady = true;
+    _passiveReadyAttempts = 0;
+    _passiveReadyTimer?.cancel();
+    _passiveReadyTimer = null;
     _clearInput();
     _captureTimer?.cancel();
     _status = 'Inicializando ${manifest.title} · esperando al juego…';
     _scheduleReadyTimeout(generation);
     _notify();
+  }
+
+  /// Read-only DOM check used after [passiveReadyDelay] for standard HTML5 and
+  /// WebGL `.vrlz` games that do not implement the optional `vrlizate.ready.v1`
+  /// postMessage handshake.
+  @visibleForTesting
+  static const String passiveReadyProbeScript =
+      "(() => {"
+      "if (document.readyState !== 'complete') return false;"
+      "const body = document.body;"
+      "if (!body) return false;"
+      "return Boolean("
+      "body.querySelector('canvas, #start, #menu, button, [role=\"button\"]') || "
+      "body.childElementCount > 0"
+      ");"
+      "})()";
+
+  @visibleForTesting
+  static bool isPassiveReadyReport(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      return normalized == 'true' || normalized == '1';
+    }
+    return false;
+  }
+
+  void _schedulePassiveReadyFallback(int generation, int navigation) {
+    _passiveReadyTimer?.cancel();
+    _passiveReadyTimer = null;
+    if (_disposed ||
+        _paused ||
+        !_waitingForReady ||
+        !_entryLoaded ||
+        _handshakeReady ||
+        _started ||
+        _error != null ||
+        generation != _generation ||
+        navigation != _documentGeneration) {
+      return;
+    }
+    _passiveReadyTimer = Timer(
+      passiveReadyDelay,
+      () => unawaited(_checkPassiveReady(generation, navigation)),
+    );
+  }
+
+  Future<void> _checkPassiveReady(int generation, int navigation) async {
+    if (_disposed ||
+        _paused ||
+        !_waitingForReady ||
+        !_entryLoaded ||
+        _handshakeReady ||
+        _started ||
+        _error != null ||
+        generation != _generation ||
+        navigation != _documentGeneration) {
+      return;
+    }
+    try {
+      final result = await _web?.evaluateJavascript(
+        source: passiveReadyProbeScript,
+      );
+      if (_disposed ||
+          _paused ||
+          generation != _generation ||
+          navigation != _documentGeneration ||
+          _started ||
+          _handshakeReady ||
+          _error != null) {
+        return;
+      }
+      if (isPassiveReadyReport(result)) {
+        _handshakeReady = true;
+        _finishLoading(generation, navigation);
+        return;
+      }
+    } catch (_) {
+      // Fall through to retry until ready timeout expires.
+    }
+    if (_passiveReadyAttempts < 3) {
+      _passiveReadyAttempts++;
+      _schedulePassiveReadyFallback(generation, navigation);
+    }
   }
 
   void _scheduleReadyTimeout(int generation) {
@@ -357,6 +456,8 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     _started = true;
     _waitingForReady = false;
     _readyTimeout?.cancel();
+    _passiveReadyTimer?.cancel();
+    _passiveReadyTimer = null;
     _status = 'Juego listo · descargando recursos según se necesitan';
     _captureTimer = Timer.periodic(
       Duration(microseconds: 1000000 ~/ captureFramesPerSecond),
@@ -579,6 +680,12 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     if (_disposed || _paused == value || !value && _error != null) return;
     _paused = value;
     _scheduleReadyTimeout(_generation);
+    if (value) {
+      _passiveReadyTimer?.cancel();
+      _passiveReadyTimer = null;
+    } else if (_waitingForReady && _entryLoaded && !_handshakeReady) {
+      _schedulePassiveReadyFallback(_generation, _documentGeneration);
+    }
     _clearInput();
     await _setBrowserActivity(!value);
     _notify();
@@ -624,6 +731,8 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     _waitingForReady = false;
     _captureTimer?.cancel();
     _readyTimeout?.cancel();
+    _passiveReadyTimer?.cancel();
+    _passiveReadyTimer = null;
     _clearInput();
     unawaited(setPaused(true));
     _notify();
@@ -650,6 +759,8 @@ class VrWebGameController extends ChangeNotifier with VrSintReactiveMixin {
     _generation++;
     _captureTimer?.cancel();
     _readyTimeout?.cancel();
+    _passiveReadyTimer?.cancel();
+    _passiveReadyTimer = null;
     _clearInput();
     final browser = _browser;
     _browser = null;
